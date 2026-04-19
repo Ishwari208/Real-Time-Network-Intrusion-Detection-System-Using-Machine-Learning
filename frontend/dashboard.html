@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>IDS Dashboard</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: #0b1120;
+      color: #e2e8f0;
+      font-family: 'Segoe UI', Arial, sans-serif;
+      padding: 24px;
+      min-height: 100vh;
+    }
+
+    /* ── Toast ─────────────────────────────────────────────── */
+    #toast {
+      display: none;
+      position: fixed;
+      top: 20px; right: 20px;
+      background: #dc2626;
+      color: white;
+      padding: 12px 20px;
+      border-radius: 8px;
+      font-weight: bold;
+      z-index: 999;
+      animation: fadeIn .3s ease;
+      box-shadow: 0 4px 20px rgba(220,38,38,.5);
+    }
+    @keyframes fadeIn { from { opacity:0; transform:translateY(-10px); } to { opacity:1; transform:translateY(0); } }
+
+    /* ── Layout ─────────────────────────────────────────────── */
+    .container { max-width: 1200px; margin: auto; }
+
+    .header { text-align: center; margin-bottom: 28px; }
+    .header h1 {
+      font-size: 28px; font-weight: 700;
+      background: linear-gradient(90deg, #38bdf8, #22c55e);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    }
+    .header p { color: #64748b; margin-top: 6px; font-size: 14px; }
+
+    .status-dot {
+      display: inline-block; width: 10px; height: 10px;
+      background: #22c55e; border-radius: 50%;
+      margin-right: 6px;
+      box-shadow: 0 0 6px #22c55e;
+      animation: pulse 2s infinite;
+    }
+    @keyframes pulse { 0%,100% { opacity:1; } 50% { opacity:.4; } }
+
+    /* ── Stat cards ─────────────────────────────────────────── */
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      gap: 16px;
+      margin-bottom: 28px;
+    }
+    .card {
+      padding: 20px 16px;
+      border-radius: 14px;
+      text-align: center;
+      border: 1px solid rgba(255,255,255,.06);
+    }
+    .card h3 { font-size: 13px; font-weight: 500; color: #94a3b8; margin-bottom: 8px; text-transform: uppercase; letter-spacing: .05em; }
+    .card .value { font-size: 36px; font-weight: 700; }
+    .card-normal  { background: linear-gradient(135deg, #052e16, #064e3b); }
+    .card-attack  { background: linear-gradient(135deg, #450a0a, #7f1d1d); }
+    .card-total   { background: linear-gradient(135deg, #0c1a3a, #1e3a5f); }
+    .card-rate    { background: linear-gradient(135deg, #1c1c2e, #312e81); }
+    .card-normal  .value { color: #4ade80; }
+    .card-attack  .value { color: #f87171; }
+    .card-total   .value { color: #60a5fa; }
+    .card-rate    .value { color: #a78bfa; }
+
+    /* ── Charts + side panel ───────────────────────────────── */
+    .main-grid {
+      display: grid;
+      grid-template-columns: 1fr 280px;
+      gap: 20px;
+      margin-bottom: 24px;
+    }
+    @media (max-width: 768px) { .main-grid { grid-template-columns: 1fr; } }
+
+    .panel {
+      background: #131c2e;
+      border: 1px solid rgba(255,255,255,.07);
+      border-radius: 14px;
+      padding: 20px;
+    }
+    .panel h3 { font-size: 14px; font-weight: 600; color: #94a3b8; margin-bottom: 14px; text-transform: uppercase; letter-spacing: .05em; }
+
+    /* ── IP list ─────────────────────────────────────────────── */
+    #topIps { list-style: none; }
+    #topIps li {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 8px 10px; margin-bottom: 6px;
+      background: rgba(239,68,68,.1); border-radius: 8px;
+      font-size: 13px;
+    }
+    #topIps li .ip { color: #f87171; font-family: monospace; }
+    #topIps li .cnt {
+      background: #dc2626; color: white;
+      padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700;
+    }
+    #noIps { color: #475569; font-size: 13px; text-align: center; padding: 20px 0; }
+
+    /* ── Log list ─────────────────────────────────────────────── */
+    .log-header {
+      display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;
+    }
+    .log-header h3 { font-size: 14px; font-weight: 600; color: #94a3b8; text-transform: uppercase; letter-spacing: .05em; }
+    .log-header label { font-size: 12px; color: #475569; cursor: pointer; user-select: none; }
+    .log-header input { margin-right: 4px; accent-color: #ef4444; }
+
+    #alerts {
+      list-style: none;
+      max-height: 340px;
+      overflow-y: auto;
+      scrollbar-width: thin;
+      scrollbar-color: #1e293b transparent;
+    }
+    #alerts li {
+      padding: 7px 10px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-family: monospace;
+      margin-bottom: 4px;
+      border-left: 3px solid transparent;
+    }
+    #alerts li.attack {
+      background: rgba(239,68,68,.1);
+      border-color: #dc2626;
+      color: #fca5a5;
+    }
+    #alerts li.normal {
+      background: rgba(34,197,94,.05);
+      border-color: #16a34a;
+      color: #86efac;
+    }
+    #empty-log { color: #475569; font-size: 13px; text-align: center; padding: 20px 0; }
+  </style>
+</head>
+<body>
+
+<div id="toast">🚨 Attack Detected!</div>
+
+<div class="container">
+
+  <div class="header">
+    <h1>Real-Time Intrusion Detection System</h1>
+    <p><span class="status-dot"></span>System Running &nbsp;·&nbsp; Auto-refresh every 1s</p>
+  </div>
+
+  <div class="cards">
+    <div class="card card-normal">
+      <h3>Normal</h3>
+      <div class="value" id="normalCount">—</div>
+    </div>
+    <div class="card card-attack">
+      <h3>Attacks</h3>
+      <div class="value" id="alertCount">—</div>
+    </div>
+    <div class="card card-total">
+      <h3>Total</h3>
+      <div class="value" id="totalCount">—</div>
+    </div>
+    <div class="card card-rate">
+      <h3>Attack Rate</h3>
+      <div class="value" id="attackRate">—</div>
+    </div>
+  </div>
+
+  <div class="main-grid">
+    <div class="panel">
+      <h3>📊 Traffic (per refresh)</h3>
+      <canvas id="trafficChart" height="120"></canvas>
+    </div>
+    <div class="panel">
+      <h3>⚠️ Top Suspicious IPs</h3>
+      <ul id="topIps"></ul>
+      <p id="noIps">No attacks detected yet</p>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="log-header">
+      <h3>📜 Live Traffic Log</h3>
+      <label><input type="checkbox" id="attackOnly"> Attacks only</label>
+    </div>
+    <ul id="alerts"><li id="empty-log">Waiting for data…</li></ul>
+  </div>
+
+</div>
+
+<script>
+let chart;
+let prevNormal = 0, prevAttack = 0;
+let lastAlertCount = 0;
+
+function initChart() {
+  const ctx = document.getElementById('trafficChart').getContext('2d');
+  chart = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels: [],
+      datasets: [
+        { label: 'Normal', data: [], borderColor: '#22c55e', backgroundColor: 'rgba(34,197,94,.1)', tension: 0.4, fill: true },
+        { label: 'Attacks', data: [], borderColor: '#ef4444', backgroundColor: 'rgba(239,68,68,.1)', tension: 0.4, fill: true }
+      ]
+    },
+    options: {
+      responsive: true, animation: false,
+      plugins: { legend: { labels: { color: '#94a3b8', font: { size: 12 } } } },
+      scales: {
+        x: { ticks: { color: '#475569', font: { size: 10 } }, grid: { color: 'rgba(255,255,255,.04)' } },
+        y: { beginAtZero: true, ticks: { color: '#475569', font: { size: 10 } }, grid: { color: 'rgba(255,255,255,.04)' } }
+      }
+    }
+  });
+}
+
+async function loadAlerts() {
+  try {
+    const res = await fetch('http://127.0.0.1:8000/alerts');
+    if (!res.ok) return;
+    const data = await res.json();
+
+    const normal = data.normal_count || 0;
+    const attack = data.attack_count || 0;
+    const total  = normal + attack;
+    const rate   = total > 0 ? ((attack / total) * 100).toFixed(1) + '%' : '0%';
+
+    document.getElementById('normalCount').textContent = normal.toLocaleString();
+    document.getElementById('alertCount').textContent  = attack.toLocaleString();
+    document.getElementById('totalCount').textContent  = total.toLocaleString();
+    document.getElementById('attackRate').textContent  = rate;
+
+    // Toast on new attacks
+    if (attack > lastAlertCount) {
+      const toast = document.getElementById('toast');
+      toast.style.display = 'block';
+      setTimeout(() => toast.style.display = 'none', 3000);
+    }
+    lastAlertCount = attack;
+
+    // Chart delta
+    const dNormal = prevNormal ? normal - prevNormal : 0;
+    const dAttack = prevAttack ? attack - prevAttack : 0;
+    prevNormal = normal; prevAttack = attack;
+
+    const now = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    chart.data.labels.push(now);
+    chart.data.datasets[0].data.push(Math.max(0, dNormal));
+    chart.data.datasets[1].data.push(Math.max(0, dAttack));
+    if (chart.data.labels.length > 20) {
+      chart.data.labels.shift();
+      chart.data.datasets[0].data.shift();
+      chart.data.datasets[1].data.shift();
+    }
+    chart.update();
+
+    // Log list
+    const attackOnly = document.getElementById('attackOnly').checked;
+    const allAlerts  = data.alerts || [];
+    const filtered   = attackOnly ? allAlerts.filter(a => a.includes('[ATTACK]')) : allAlerts;
+    const recent     = filtered.slice(-60).reverse();
+
+    const list = document.getElementById('alerts');
+    const emptyEl = document.getElementById('empty-log');
+
+    if (recent.length === 0) {
+      list.innerHTML = '';
+      if (!emptyEl.parentNode) list.appendChild(emptyEl);
+    } else {
+      list.innerHTML = '';
+      recent.forEach(line => {
+        const li = document.createElement('li');
+        li.className = line.includes('[ATTACK]') ? 'attack' : 'normal';
+        li.textContent = line;
+        list.appendChild(li);
+      });
+    }
+
+    // Top IPs - Use data from API
+    const topIpsFromApi = data.top_ips || [];
+    const ipList = document.getElementById('topIps');
+    const noIps  = document.getElementById('noIps');
+    ipList.innerHTML = '';
+    if (topIpsFromApi.length === 0) {
+      noIps.style.display = 'block';
+    } else {
+      noIps.style.display = 'none';
+      topIpsFromApi.forEach(item => {
+        const li = document.createElement('li');
+        li.innerHTML = `<span class="ip">${item.ip}</span><span class="cnt">${item.count}</span>`;
+        ipList.appendChild(li);
+      });
+    }
+
+  } catch (e) {
+    console.warn('IDS API unreachable:', e.message);
+  }
+}
+
+window.onload = () => {
+  initChart();
+  loadAlerts();
+  setInterval(loadAlerts, 1000);
+  document.getElementById('attackOnly').addEventListener('change', loadAlerts);
+};
+</script>
+</body>
+</html>
